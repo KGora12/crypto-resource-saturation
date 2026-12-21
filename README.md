@@ -1,2 +1,103 @@
-# crypto-resource-saturation
-Performance Analysis of Cryptographic Algorithms and Machine Learning-Based Resource Allocation for Secure Data Processing
+# Cryptographic Workloads under Container CPU and RAM Limits
+
+Benchmark code accompanying the paper:
+
+> K. Góra, J. Zięba, P. Rydz, A. Pashkevich, M. Niemiec, J. Derkacz,
+> *Performance Analysis of Cryptographic Algorithms and Machine Learning-Based
+> Resource Allocation for Secure Data Processing*, Electronics (under review).
+
+The benchmark measures the encryption and decryption latency of AES, RSA and
+ECC-based schemes inside a Docker container whose CPU and memory limits are
+varied with `docker run --cpus` and `--memory`.
+
+## Evaluated schemes
+
+| Name | Scheme | Library |
+|---|---|---|
+| `AES-128`, `AES-192`, `AES-256` | AES-GCM, 96-bit random nonce, 128-bit tag | `cryptography` (OpenSSL) |
+| `ECC-secp256k1`, `ECC-secp256r1`, `ECC-secp384r1` | ECIES: ephemeral ECDH, HKDF-SHA256, AES-256-GCM | `cryptography` (OpenSSL) |
+| `HYBRID-RSA-2048` | RSA-OAEP (SHA-256) key wrapping + AES-256-GCM | `cryptography` (OpenSSL) |
+| `RSA-1024`, `RSA-2048`, `RSA-4096` | RSA-OAEP (SHA-256) applied to consecutive chunks of the file | PyCryptodome |
+
+Chunk-based RSA is not a practical encryption scheme; it is included only to
+examine the cost of applying public-key encryption directly to the data.
+
+## Repository structure
+
+```
+server/
+  app.py              Flask server performing the timed encryption/decryption
+  Dockerfile
+  requirements.txt
+benchmark/
+  run_benchmark.py    controller: containers, resource limits, warm-up
+  client.py           sends the requests and writes the results to CSV
+  generate_inputs.py  creates the input files (1 kB - 10 MB)
+  requirements.txt
+```
+
+## Requirements
+
+- Linux with Docker (cgroup v2)
+- Python 3.10+ on the host
+
+Measurement environment used in the paper: Intel Core i5-10300H host,
+VirtualBox 7.2.2 VM (4 vCPUs, 10 GB RAM), Kali Linux 2024.3, kernel 6.8.11,
+Docker 27.3.1 (`runc`, cgroup v2, `systemd` driver), image `python:3.10-slim`.
+
+## Usage
+
+```bash
+cd benchmark
+pip install -r requirements.txt
+python generate_inputs.py
+
+# full grid (12 CPU limits x 5 RAM limits) for the selected algorithms
+python run_benchmark.py --algorithms AES-128 AES-192 AES-256
+
+# a single configuration
+python run_benchmark.py --algorithms ECC-secp256r1 --cpus 1.0 --ram 1024
+```
+
+Docker is called as `sudo docker`; use `DOCKER=docker python run_benchmark.py ...`
+if your user can run Docker directly.
+
+Default resource grid:
+
+- CPU limits (`--cpus`): 0.01, 0.02, 0.04, 0.1, 0.2, 0.3, 0.4, 0.64, 1, 1.4, 2, 3
+- RAM limits (`--memory`, MB): 128, 256, 512, 1024, 4096
+
+For chunk-based RSA, the 1 MB file is measured only for CPU limits of at least
+0.2 and the 10 MB file only for limits of at least 2, because of the long
+processing times.
+
+## Measurement procedure
+
+For every combination of RAM limit (outer loop), CPU limit and algorithm:
+
+1. a new container is started with the given limits;
+2. one unrecorded warm-up request (1 kB file) is sent;
+3. each input file is sent 100 times, with a 0.1 s pause between requests;
+4. the container is stopped.
+
+For each request, the server creates a new cipher object (new long-term key,
+generated outside the timed interval) and measures
+
+```
+t_enc = time of encrypt(file)
+t_dec = time of decrypt(ciphertext)
+```
+
+with `time.time()` around the library calls, reported with 1 µs resolution.
+Decryption verifies the GCM tag or the OAEP padding; a failed verification
+ends the request with HTTP 500 and the trial is recorded as `N/A`.
+Container start-up and HTTP communication are not included in the times.
+
+## Output
+
+`client.py` writes one CSV file per configuration:
+`<ALGORITHM>_<CPU_MHz>_<RAM_MB>.csv`, where `CPU_MHz = cpus x 2500` is a
+nominal label kept for compatibility with the original dataset.
+
+Columns: `CPU`, `RAM`, `File`, `Algorithm`, `Encryption time 1..100`,
+`Decryption time 1..100` (seconds).
