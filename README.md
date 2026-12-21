@@ -4,7 +4,7 @@ Benchmark code accompanying the paper:
 
 > K. Góra, J. Zięba, P. Rydz, A. Pashkevich, M. Niemiec, J. Derkacz,
 > *Performance Analysis of Cryptographic Algorithms and Machine Learning-Based
-> Resource Allocation for Secure Data Processing*, Electronics (under review).
+> Resource Allocation for Secure Data Processing*, Electronics.
 
 The benchmark measures the encryption and decryption latency of AES, RSA and
 ECC-based schemes inside a Docker container whose CPU and memory limits are
