@@ -1,26 +1,20 @@
 # Cryptographic Workloads under Container CPU and RAM Limits
 
-Benchmark code accompanying the paper:
+Code and data accompanying the paper:
 
 > K. Góra, J. Zięba, P. Rydz, A. Pashkevich, M. Niemiec, J. Derkacz,
 > *Performance Analysis of Cryptographic Algorithms and Machine Learning-Based
 > Resource Allocation for Secure Data Processing*, Electronics.
 
-The benchmark measures the encryption and decryption latency of AES, RSA and
-ECC-based schemes inside a Docker container whose CPU and memory limits are
-varied with `docker run --cpus` and `--memory`.
+The repository contains three parts:
 
-## Evaluated schemes
-
-| Name | Scheme | Library |
-|---|---|---|
-| `AES-128`, `AES-192`, `AES-256` | AES-GCM, 96-bit random nonce, 128-bit tag | `cryptography` (OpenSSL) |
-| `ECC-secp256k1`, `ECC-secp256r1`, `ECC-secp384r1` | ECIES: ephemeral ECDH, HKDF-SHA256, AES-256-GCM | `cryptography` (OpenSSL) |
-| `HYBRID-RSA-2048` | RSA-OAEP (SHA-256) key wrapping + AES-256-GCM | `cryptography` (OpenSSL) |
-| `RSA-1024`, `RSA-2048`, `RSA-4096` | RSA-OAEP (SHA-256) applied to consecutive chunks of the file | PyCryptodome |
-
-Chunk-based RSA is not a practical encryption scheme; it is included only to
-examine the cost of applying public-key encryption directly to the data.
+1. **Benchmark** (`server/`, `benchmark/`) – measures the encryption and
+   decryption time of AES, RSA and ECC-based schemes inside a Docker container
+   whose CPU and memory limits are varied with `docker run --cpus` and `--memory`.
+2. **Dataset** (`data/`) – the measurements used in the paper.
+3. **ML analysis** (`ml/`) – regression models that predict the runtime from
+   the file size and the resource limits, and the resulting optimal CPU and
+   RAM limits for each algorithm.
 
 ## Repository structure
 
@@ -34,9 +28,29 @@ benchmark/
   client.py           sends the requests and writes the results to CSV
   generate_inputs.py  creates the input files (1 kB - 10 MB)
   requirements.txt
+data/
+  data.csv            measurements used in the paper (one row per trial)
+ml/
+  run_all.py          full analysis: data split, model comparison, optimal resources
+  recommend.py        optimal CPU/RAM for a given algorithm and file size
+  ...                 see ml/README.md
 ```
 
-## Requirements
+## Evaluated schemes
+
+| Name | Scheme | Library |
+|---|---|---|
+| `AES-128`, `AES-192`, `AES-256` | AES-GCM, 96-bit random nonce, 128-bit tag | `cryptography` (OpenSSL) |
+| `ECC-secp256k1`, `ECC-secp256r1`, `ECC-secp384r1` | ECIES: ephemeral ECDH, HKDF-SHA256, AES-256-GCM | `cryptography` (OpenSSL) |
+| `HYBRID-RSA-2048` | RSA-OAEP (SHA-256) key wrapping + AES-256-GCM | `cryptography` (OpenSSL) |
+| `RSA-1024`, `RSA-2048`, `RSA-4096` | RSA-OAEP (SHA-256) applied to consecutive chunks of the file | PyCryptodome |
+
+Chunk-based RSA is not a practical encryption scheme; it is included only to
+examine the cost of applying public-key encryption directly to the data.
+
+## Benchmark
+
+### Requirements
 
 - Linux with Docker (cgroup v2)
 - Python 3.10+ on the host
@@ -45,7 +59,7 @@ Measurement environment used in the paper: Intel Core i5-10300H host,
 VirtualBox 7.2.2 VM (4 vCPUs, 10 GB RAM), Kali Linux 2024.3, kernel 6.8.11,
 Docker 27.3.1 (`runc`, cgroup v2, `systemd` driver), image `python:3.10-slim`.
 
-## Usage
+### Usage
 
 ```bash
 cd benchmark
@@ -71,7 +85,7 @@ For chunk-based RSA, the 1 MB file is measured only for CPU limits of at least
 0.2 and the 10 MB file only for limits of at least 2, because of the long
 processing times.
 
-## Measurement procedure
+### Measurement procedure
 
 For every combination of RAM limit (outer loop), CPU limit and algorithm:
 
@@ -93,7 +107,7 @@ Decryption verifies the GCM tag or the OAEP padding; a failed verification
 ends the request with HTTP 500 and the trial is recorded as `N/A`.
 Container start-up and HTTP communication are not included in the times.
 
-## Output
+### Output
 
 `client.py` writes one CSV file per configuration:
 `<ALGORITHM>_<CPU_MHz>_<RAM_MB>.csv`, where `CPU_MHz = cpus x 2500` is a
@@ -101,3 +115,42 @@ nominal label kept for compatibility with the original dataset.
 
 Columns: `CPU`, `RAM`, `File`, `Algorithm`, `Encryption time 1..100`,
 `Decryption time 1..100` (seconds).
+
+## Dataset
+
+`data/data.csv` contains the measurements analysed in the paper: 279,000
+trials = 2,790 configurations (algorithm × file × CPU limit × RAM limit) × 100
+trials, for the 10 schemes above, the 5 input files (1 kB – 10 MB) and the
+default resource grid. It is in long format, with one row per trial:
+
+| Column | Meaning |
+|---|---|
+| `CPU` | CPU limit as nominal MHz (`--cpus` × 2500) |
+| `RAM` | memory limit [MB] |
+| `PLIK` | input file (`1kB.txt` … `10MB.txt`) |
+| `Algorytm` | scheme name, as in the table above |
+| `Próba` | trial number (1–100) |
+| `Opóźnienie(s)` | runtime of the trial [s] = `t_enc + t_dec` |
+
+The column names are kept as recorded; the ML code maps them to English names
+on loading.
+
+## ML analysis
+
+For each scheme, seven regression models (nearest-CPU lookup baseline, Ridge,
+Random Forest, LightGBM, SVR, kNN, MLP) predict the mean and the 95th
+percentile of the runtime from the file size, CPU limit and RAM limit. The
+best model is selected on a validation set and confirmed on a held-out test
+set. Its curves give the **optimal CPU limit**: the smallest allocation at
+which a further increase no longer improves the mean runtime or its 95th
+percentile by more than the measurement-based threshold. The optimal RAM limit
+is determined the same way.
+
+```bash
+cd ml
+pip install -r requirements.txt
+python run_all.py                                        # all results in ml/results/ (about 3-4 min)
+python recommend.py --algorithm RSA-2048 --file-size 1MB
+```
+
+Details of the method, the scripts and the outputs: [`ml/README.md`](ml/README.md).
