@@ -1,16 +1,3 @@
-"""
-extra_table.py – TABELA OSZCZĘDNOŚCI CPU
-========================================
-Korzysta z modeli zapisanych przez run_all.py (najpierw uruchom run_all.py).
-
-Uruchom: python extra_table.py
-Wynik:   wyniki/4_wykresy_koncowe/cpu_saving.csv
-         wyniki/4_wykresy_koncowe/cpu_saving.tex   (format tab:cpu_saving z artykułu)
-
-Oszczędność = 1 - CPU_optymalne / CPU_maksymalne (Eq. eq:cpu_save); stosunek
-nie zależy od jednostki CPU (rdzenie czy dawne MHz – wynik ten sam).
-"""
-
 import joblib
 import pandas as pd
 
@@ -21,7 +8,6 @@ FILE_SIZES = [1e3, 1e4, 1e5, 1e6, 1e7]
 
 
 def cpu_saving_table(optimizers):
-    """Wiersze = algorytmy, kolumny = rozmiary plików, wartości = CPU saving [%]."""
     rows = {
         display_name(alg): {format_size(s): optimizers[alg].optimum(s)["cpu_saving_pct"]
                             for s in FILE_SIZES}
