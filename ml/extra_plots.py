@@ -1,15 +1,3 @@
-"""
-extra_plots.py – WYKRES "STREF PRACY" KONTENERA
-===============================================
-Korzysta z modeli zapisanych przez run_all.py (najpierw uruchom run_all.py).
-
-Uruchom: python extra_plots.py
-Wynik: wyniki/4_wykresy_koncowe/operating_zones_<rozmiar>.pdf
-
-Układ: 3×3 (AES, ECC, RSA) + hybryda RSA-2048 w 4. wierszu, wyśrodkowana.
-CPU w rdzeniach (--cpus), zawsze z CPU_DECIMALS miejscami po przecinku.
-"""
-
 import math
 
 import joblib
@@ -26,28 +14,23 @@ from matplotlib.patches import Patch
 
 FILE_SIZES = [1e3, 1e4, 1e5, 1e6, 1e7]
 
-# =====================================================================
-# USTAWIENIA WYGLĄDU – ZMIENIAJ TYLKO TUTAJ
-# =====================================================================
-FONT_FAMILY = "Arial"       # np. "DejaVu Sans", "Arial", "Times New Roman"
-FONT_PANEL_TITLE = 20            # nazwy algorytmów (AES-128 itd.)
-FONT_AXIS_LABEL = 18             # podpisy osi CPU limit i Runtime [s]
-FONT_AXIS_TICKS = 16             # liczby na obu osiach
-FONT_INFO_BOX = 16             # ramka Optimal CPU/RAM, CPU saving, p95/μ
-FONT_LEGEND = 18                # tekst legendy na dole
+FONT_FAMILY = "Arial"      
+FONT_PANEL_TITLE = 20         
+FONT_AXIS_LABEL = 18          
+FONT_AXIS_TICKS = 16         
+FONT_INFO_BOX = 16          
+FONT_LEGEND = 18               
 
-FIG_WIDTH = 20                  # szerokość całego rysunku [cale]
-ROW_HEIGHT = 4.6                # wysokość jednego wiersza paneli [cale] (4 wiersze)
-LEGEND_COLUMNS = 4              # 8 wpisów -> 2 wiersze (4 + 4)
-LEGEND_BOTTOM = 0.01            # wysokość położenia legendy
-LEGEND_SPACE = 0.09             # dolne miejsce zarezerwowane na legendę
-
-X_LABEL = CPU_LABEL             # "CPU limit [cores]"
+FIG_WIDTH = 20             
+ROW_HEIGHT = 4.6             
+LEGEND_COLUMNS = 4             
+LEGEND_BOTTOM = 0.01           
+LEGEND_SPACE = 0.09            
+X_LABEL = CPU_LABEL             
 Y_LABEL = "Runtime [s]"
 
 
 def measured_points(optimizer, file_bytes):
-    """Zmierzone μ i p95 dla każdego CPU (średnia geometryczna po RAM)."""
     d = optimizer.data[optimizer.data["file_bytes"] == file_bytes]
     g = (d.assign(lm=np.log10(d["mean"]), lt=np.log10(d[TAIL]))
           .groupby("CPU")[["lm", "lt"]].mean())
@@ -55,7 +38,6 @@ def measured_points(optimizer, file_bytes):
 
 
 def model_name(optimizers, stat):
-    """Nazwa modelu użytego dla danej statystyki (np. 'kNN').
     Jeśli różne algorytmy używają różnych modeli – ogólne 'model'."""
     names = {o.curves[stat].model_name for o in optimizers.values()}
     return names.pop() if len(names) == 1 else "model"
@@ -115,9 +97,6 @@ def draw_panel(ax, optimizer, file_bytes):
 
 
 def legend_handles(optimizers):
-    """Kolejność dobrana do wypełniania kolumnami (ncol=4):
-    kol. 1 – predykcje, kol. 2 – pomiary, kol. 3 – strefy, kol. 4 – nasycenie i pasmo.
-    Pasmo μ…p95 opisane wprost jako NIE przedział ufności (recenzja R3/22)."""
     mean_model = model_name(optimizers, "mean")
     tail_model = model_name(optimizers, TAIL)
     return [
@@ -139,7 +118,6 @@ def legend_handles(optimizers):
 
 
 def plot_operating_zones(optimizers, file_bytes, path):
-    # Lokalny kontekst: zmiana FONT_FAMILY nie wpływa na inne skrypty/wykresy.
     with plt.rc_context({"font.family": FONT_FAMILY}):
         algorithms = [a for a in ALGORITHMS if a in optimizers]
         n_rows = math.ceil(len(algorithms) / 3)
