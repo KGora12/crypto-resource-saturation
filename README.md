@@ -136,7 +136,6 @@ The column names are kept as recorded; the ML code maps them to English names
 on loading.
 
 ## ML analysis
-
 For each scheme, seven regression models (nearest-CPU lookup baseline, Ridge,
 Random Forest, LightGBM, SVR, kNN, MLP) predict the mean and the 95th
 percentile of the runtime from the file size, CPU limit and RAM limit. The
