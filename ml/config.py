@@ -169,10 +169,7 @@ SENSITIVITY_KS = [1, 2, 3]              # uncertainty multiplier
 
 # Experimental validation of the recommendations (validation_table.py)
 VALIDATION_SIZES = [1e6]          # file sizes to validate (1e6 = 1 MB)
-VALIDATION_RUNS = 100             # runs per configuration (as in the main experiment)
-VALIDATION_FILE = PROJECT_DIR / "validation_measurements.csv"  # template for manual entry
-VALIDATION_RAW_FILE = PROJECT_DIR / "validation_runs.csv"      # OR raw runs in data.csv format
-VALIDATION_PLAN_FILE = PROJECT_DIR / "validation_plan.json"    # settings for run_validation.py
+VALIDATION_FILE = PROJECT_DIR / "validation_1MB.csv"   # raw runs, CPU in cores
 
 # ---------------------------------------------------------------------------
 # LaTeX tables - \cite keys next to the metrics in the model-selection table

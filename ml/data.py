@@ -56,15 +56,19 @@ def to_number(series: pd.Series) -> pd.Series:
                          errors="coerce")
 
 
-def read_runs(path) -> pd.DataFrame:
-    """Raw runs in data.csv format with internal column names and CPU in cores."""
+def read_runs(path, cpu_per_core: float = CPU_BASE_MHZ) -> pd.DataFrame:
+    """Raw runs in data.csv format with internal column names and CPU in cores.
+
+    ``cpu_per_core`` is the value of the CPU column that means one core:
+    2500 for nominal MHz (data.csv), 1 for a file that already stores cores.
+    """
     df = pd.read_csv(path)
     df.columns = df.columns.str.strip()
     df = df.rename(columns=RAW_COLUMNS)
     for column in ("cpu", "ram", TIME_COLUMN):
         df[column] = to_number(df[column])
-    # nominal MHz -> cores (--cpus); rounding removes number-formatting noise
-    df["cpu"] = (df["cpu"] / CPU_BASE_MHZ).round(6)
+    # -> cores (--cpus); rounding removes number-formatting noise
+    df["cpu"] = (df["cpu"] / cpu_per_core).round(6)
     return df
 
 

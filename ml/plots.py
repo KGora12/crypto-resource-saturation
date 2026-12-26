@@ -211,18 +211,18 @@ def color_algorithm_ticks(labels, bold=True):
 def plot_split_map(agg, path):
     """Mapa podziału: dla każdego algorytmu siatka plik × CPU,
     kolor = zbiór (train / val / test), × = brak pomiaru."""
-    cpu_levels = np.sort(agg["CPU"].unique())
+    cpu_levels = np.sort(agg["cpu"].unique())
     sizes = np.sort(agg["file_bytes"].unique())
     codes = {"train": 1, "val": 2, "test": 3}
     cmap = ListedColormap(["white", SPLIT_COLORS["train"], SPLIT_COLORS["val"],
                            SPLIT_COLORS["test"]])
 
-    algorithms = [a for a in ALGORITHMS if a in agg["Algorytm"].unique()]
+    algorithms = [a for a in ALGORITHMS if a in agg["algorithm"].unique()]
     fig = plt.figure(figsize=(16, 3.35 * math.ceil(len(algorithms) / 3)))
     axes, bottom, left = algorithm_grid(fig, algorithms)
     for algorithm, ax in axes.items():
-        points = (agg[agg["Algorytm"] == algorithm]
-                  .groupby(["file_bytes", "CPU"])["split"].first())
+        points = (agg[agg["algorithm"] == algorithm]
+                  .groupby(["file_bytes", "cpu"])["split"].first())
         grid = np.zeros((len(sizes), len(cpu_levels)))
         for (size, cpu), split in points.items():
             grid[np.searchsorted(sizes, size), np.searchsorted(cpu_levels, cpu)] = codes[split]
@@ -587,13 +587,13 @@ def _draw_curves(ax, optimizer, results, stat, colors=None, markers=None,
     colors = colors or file_size_colors(optimizer.algorithm, len(results))
     markers = markers or ["o"] * len(results)
     measured = (curve.data.assign(v=np.log10(curve.data[stat]))
-                .groupby(["file_bytes", "CPU"], as_index=False)["v"].mean())
+                .groupby(["file_bytes", "cpu"], as_index=False)["v"].mean())
     for r, color, marker in zip(results, colors, markers):
         k = r["knees"][stat]
         c = k["curve"]
         ax.plot(c["cpu"], c["value"], color=color, linewidth=linewidth, zorder=2)
         m = measured[measured["file_bytes"] == r["file_bytes"]]
-        ax.scatter(m["CPU"], 10 ** m["v"], color=color, s=marker_size, marker=marker,
+        ax.scatter(m["cpu"], 10 ** m["v"], color=color, s=marker_size, marker=marker,
                    edgecolors="black", linewidths=0.35 if marker_size < 30 else 0.6,
                    zorder=3)
         v_opt = np.interp(np.log(k["cpu_exact"]), np.log(c["cpu"]), c["value"])

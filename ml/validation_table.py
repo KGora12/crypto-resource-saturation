@@ -1,39 +1,26 @@
 """Experimental validation of the recommendations with new measurements.
 
-The recommended optima are measured again at their CPU limits and at the
+The recommended optima were measured again at their CPU limits and at the
 neighbouring allocation level; the measured mean and p95 are compared with
 the model predictions and the saturation thresholds.
 
-STEP 1 - plan and template (after run_all.py):
-    python validation_table.py --template
-  Creates in the project folder (OUTSIDE results/, so run_all.py never
-  deletes them):
-    * validation_plan.json          - measurement settings for run_validation.py,
-    * validation_measurements.csv   - the same list as a table (for manual entry).
-  For every algorithm and every size in config.VALIDATION_SIZES there are
-  three configurations, all at the RECOMMENDED RAM:
+Usage (after run_all.py):  python validation_table.py --table
+
+Input: validation_1MB.csv - raw runs, one row per run, with the columns of
+data.csv but with CPU in CORES (the --cpus value, e.g. 0.26), not in nominal
+MHz. For every algorithm and every size in config.VALIDATION_SIZES up to three
+configurations are used, all at the RECOMMENDED RAM
+(see results/3_optimal_resources/optimal_resources.csv):
     * "optimum"   - the recommended CPU c*,
     * "below"     - the nearest LOWER CPU level of the measurement grid: there
                     the resource should NOT be saturated yet, which shows that
                     c* is the smallest sufficient limit; absent when c* is the
                     lowest measured level,
     * "reference" - the maximum CPU (3 cores): reference for the remaining gain G.
-  All three are measured in ONE session, so differences between measurement
-  sessions do not affect the comparison. A missing "below" / "reference"
-  measurement is taken from data.csv (and reported as such).
-
-STEP 2 - measurements, either:
-  a) python run_validation.py --image <image> --files-dir <folder with the files>
-     (writes the raw runs to validation_runs.csv, in data.csv format), or
-  b) fill in validation_measurements.csv by hand: measured_mean_s,
-     measured_p95_s, n_runs.
-  Raw runs take precedence; mean and p95 are computed as in data.py.
-
-STEP 3 - tables:
-    python validation_table.py --table
-  Predictions and thresholds come from the CURRENT results of run_all.py; if
-  the recommendation has changed, the script warns that the measurement refers
-  to another configuration. Missing measurement = "--".
+A missing "below" / "reference" measurement is taken from data.csv (and
+reported as such). Mean and p95 are computed as in data.py. Predictions and
+thresholds come from the CURRENT results of run_all.py; measurements of other
+configurations are skipped with a warning. Missing measurement = "--".
 
 Output (results/5_supplementary_analyses/):
   tab_validation.tex       main text: Algorithm | CPU | RAM | μ: Pred. Meas. Δ |
@@ -50,20 +37,16 @@ Output (results/5_supplementary_analyses/):
 from __future__ import annotations
 
 import argparse
-import json
 
 import numpy as np
 import pandas as pd
 
-from config import (ALGORITHMS, CPU_BASE_MHZ, DIR_OPTIMUM, DIR_SPLIT, DIR_SUPPLEMENTARY,
-                    TIME_COLUMN, VALIDATION_FILE, VALIDATION_PLAN_FILE, VALIDATION_RAW_FILE,
-                    VALIDATION_RUNS, VALIDATION_SIZES, display_name)
+from config import (ALGORITHMS, DIR_OPTIMUM, DIR_SPLIT, DIR_SUPPLEMENTARY, RAW_COLUMNS,
+                    TIME_COLUMN, VALIDATION_FILE, VALIDATION_SIZES, display_name)
 from data import format_size, read_runs
 from latex_tables import cpu_fmt, save_lines
 
 KEY = ["algorithm", "file", "cpu", "ram"]
-MEASURED = ["measured_mean_s", "measured_p95_s", "n_runs"]
-ROLES = ("optimum", "below", "reference")
 
 
 def _ms(seconds) -> str:
@@ -109,99 +92,22 @@ def _original(data: pd.DataFrame, algorithm: str, file: str, cpu: float, ram: fl
     return np.nan, np.nan
 
 
-def _configurations(rec: pd.DataFrame, data: pd.DataFrame) -> pd.DataFrame:
-    """Configurations to measure: optimum, below and reference for every recommendation."""
-    cpu_max = float(data["cpu"].max())
-    out = []
-    for _, r in rec.iterrows():
-        alg, file, c, ram = r["algorithm"], r["file"], float(r["cpu"]), int(r["ram"])
-        levels = {"optimum": c, "below": _below_level(data, alg, file, c),
-                  "reference": None if np.isclose(c, cpu_max) else cpu_max}
-        for role in ROLES:
-            cpu = levels[role]
-            if cpu is None:
-                continue
-            if role == "optimum":
-                pred_mean, pred_p95, est = r["mean_s"], r["p95_s"], r["mean_s"]
-            else:
-                pred_mean, pred_p95 = np.nan, np.nan
-                est = _original(data, alg, file, cpu, ram)[0]
-            out.append({
-                "role": role, "algorithm": alg, "file": file,
-                "CPU_cores": round(cpu, 6), "RAM_MB": ram,
-                "cpu_mhz_nominal": round(cpu * CPU_BASE_MHZ, 3),
-                "docker_cpus": f"{cpu:.2f}", "docker_memory": f"{ram}m",
-                "runs": VALIDATION_RUNS,
-                "pred_mean_s": pred_mean, "pred_p95_s": pred_p95,
-                # crypto time only (mean x number of runs); container start and HTTP come on top
-                "est_min_runtime_only": round(est * VALIDATION_RUNS / 60, 1)
-                if pd.notna(est) else np.nan,
-            })
-    return pd.DataFrame(out)
-
-
-def make_template(force: bool = False) -> None:
-    """Write the measurement plan (JSON) and the manual-entry template (CSV)."""
-    for path in (VALIDATION_FILE, VALIDATION_PLAN_FILE):
-        if path.exists() and not force:
-            raise SystemExit(f"[ERROR] {path.name} already exists (it may hold your "
-                             "measurements!). Use --force to overwrite it.")
-    rec, data = _current_recommendations()
-    conf = _configurations(rec, data)
-
-    template = conf.assign(measured_mean_s=np.nan, measured_p95_s=np.nan, n_runs=np.nan)
-    template.to_csv(VALIDATION_FILE, index=False)
-
-    plan = {
-        "description": "Validation measurements of the recommendations. Each configuration: "
-                       "a new container with the docker_cpus and docker_memory limits, 'runs' "
-                       "POST /files requests with file 'file' and algorithm 'algorithm'. "
-                       f"Output: {VALIDATION_RAW_FILE.name}.",
-        "role_order": list(ROLES),
-        "configurations": [
-            {"role": c["role"], "algorithm": c["algorithm"], "file": c["file"],
-             "docker_cpus": c["docker_cpus"], "docker_memory": c["docker_memory"],
-             "cpu_cores": c["CPU_cores"], "cpu_mhz_nominal": c["cpu_mhz_nominal"],
-             "ram_mb": c["RAM_MB"], "runs": int(c["runs"]),
-             "estimated_crypto_minutes": None if pd.isna(c["est_min_runtime_only"])
-             else float(c["est_min_runtime_only"])}
-            for _, c in conf.iterrows()],
-    }
-    VALIDATION_PLAN_FILE.write_text(json.dumps(plan, ensure_ascii=False, indent=2),
-                                    encoding="utf-8")
-
-    show = conf[["role", "algorithm", "file", "docker_cpus", "docker_memory",
-                 "est_min_runtime_only"]]
-    print(show.to_string(index=False))
-    by_role = conf.groupby("role")["est_min_runtime_only"].sum()
-    print(f"\n[OK] {VALIDATION_PLAN_FILE.name} and {VALIDATION_FILE.name}: {len(conf)} "
-          f"configurations x {VALIDATION_RUNS} runs.")
-    print("     Crypto time only [min]: " +
-          ", ".join(f"{r} {by_role.get(r, 0):.0f}" for r in ROLES) +
-          f" (total about {by_role.sum():.0f}; + container start and HTTP)")
-
-
 def _load_measurements() -> pd.DataFrame:
-    """Measured mean, p95 and n per (algorithm, file, CPU, RAM): from the raw
-    runs (validation_runs.csv) or from the manually completed template."""
-    parts = []
-    if VALIDATION_FILE.exists():
-        t = pd.read_csv(VALIDATION_FILE).rename(columns={"CPU_cores": "cpu", "RAM_MB": "ram"})
-        parts.append(t[KEY + MEASURED].dropna(subset=["measured_mean_s"]))
-    if VALIDATION_RAW_FILE.exists():
-        raw = read_runs(VALIDATION_RAW_FILE).dropna(subset=[TIME_COLUMN])
-        agg = (raw.groupby(KEY)[TIME_COLUMN]
-                  .agg(measured_mean_s="mean",
-                       measured_p95_s=lambda s: s.quantile(0.95), n_runs="count")
-                  .reset_index())
-        parts.append(agg)
-        print(f"[OK] Raw runs: {len(raw)} rows -> {len(agg)} configurations")
-    if not parts:
-        return pd.DataFrame(columns=KEY + MEASURED)
-    m = pd.concat(parts, ignore_index=True)
-    m["cpu"] = m["cpu"].astype(float).round(6)
+    """Measured mean, p95 and n per (algorithm, file, CPU, RAM) from the raw runs."""
+    if not VALIDATION_FILE.exists():
+        raise SystemExit(f"[ERROR] File not found: {VALIDATION_FILE}")
+    missing = set(RAW_COLUMNS) - set(pd.read_csv(VALIDATION_FILE, nrows=0).columns.str.strip())
+    if missing:
+        raise SystemExit(f"[ERROR] {VALIDATION_FILE.name}: missing columns {sorted(missing)} "
+                         "(expected the columns of data.csv)")
+    raw = read_runs(VALIDATION_FILE, cpu_per_core=1).dropna(subset=[TIME_COLUMN])
+    m = (raw.groupby(KEY)[TIME_COLUMN]
+            .agg(measured_mean_s="mean", measured_p95_s=lambda s: s.quantile(0.95),
+                 n_runs="count")
+            .reset_index())
     m["ram"] = m["ram"].astype(float)
-    return m.drop_duplicates(subset=KEY, keep="last")      # raw runs win
+    print(f"[OK] {VALIDATION_FILE.name}: {len(raw)} runs -> {len(m)} configurations")
+    return m
 
 
 def _measured(m: pd.DataFrame, data: pd.DataFrame, algorithm: str, file: str, cpu, ram,
@@ -269,6 +175,9 @@ def make_table() -> None:
             "ref_mean_s": mr, "ref_p95_s": pr, "reference_from": ref_src,
         })
     v = pd.DataFrame(rows)
+    if v["meas_mean_s"].isna().all():
+        raise SystemExit(f"[ERROR] {VALIDATION_FILE.name} holds no run of a recommended "
+                         "configuration (CPU must be in cores, e.g. 0.26)")
     DIR_SUPPLEMENTARY.mkdir(parents=True, exist_ok=True)
     v.to_csv(DIR_SUPPLEMENTARY / "validation.csv", index=False)
     _write_main_table(v)
@@ -420,16 +329,10 @@ def _write_gain_table(v: pd.DataFrame) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Validation of the recommendations "
                                                  "with new measurements.")
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--template", action="store_true",
-                      help=f"create {VALIDATION_PLAN_FILE.name} and {VALIDATION_FILE.name}")
-    mode.add_argument("--table", action="store_true", help="create the LaTeX tables")
-    parser.add_argument("--force", action="store_true", help="overwrite an existing plan/template")
-    args = parser.parse_args()
-    if args.template:
-        make_template(force=args.force)
-    else:
-        make_table()
+    parser.add_argument("--table", action="store_true", required=True,
+                        help=f"create the LaTeX tables from {VALIDATION_FILE.name}")
+    parser.parse_args()
+    make_table()
 
 
 if __name__ == "__main__":
