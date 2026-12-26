@@ -29,9 +29,7 @@ The measurements come from the Docker-based benchmark platform:
 | `run_all.py` | **Main entry point** – the full pipeline (stages 1–6) |
 | `operating_zones.py` | Operating-zone figures from the saved models |
 | `cpu_saving_table.py` | CPU-saving table from the saved models |
-| `recommend.py` | Optimal resources for any algorithm and file size |
-| `validation_table.py` | Plan and tables for the experimental validation of the optima |
-| `run_validation.py` | Runs the validation measurements in Docker |
+| `validation_table.py` | Tables for the experimental validation of the optima |
 
 ## Requirements
 
@@ -43,7 +41,7 @@ pip install -r requirements.txt
 
 ## Input data
 
-`data.csv` in the repository root, one row per encryption run:
+`data.csv` in this folder (`ml/`), one row per encryption run:
 
 | Column | Meaning |
 |---|---|
@@ -63,9 +61,6 @@ mapped to internal names in `config.RAW_COLUMNS`.
 # full analysis (about 3-4 minutes); writes everything to results/
 python run_all.py
 
-# recommendation for a given algorithm and file size
-python recommend.py --algorithm RSA-2048 --file-size 3MB
-
 # CPU-saving table and operating-zone figures from the saved models
 python cpu_saving_table.py
 python operating_zones.py
@@ -83,11 +78,13 @@ print(r["cpu"], r["ram"])     # CPU in cores (docker --cpus), RAM in MB
 ### Experimental validation of the optima
 
 ```bash
-python validation_table.py --template                  # validation_plan.json + validation_measurements.csv
-python run_validation.py --image <image> --files-dir <folder> --dry-run
-python run_validation.py --image <image> --files-dir <folder>
-python validation_table.py --table                     # LaTeX tables
+python validation_table.py --table      # after run_all.py
 ```
+
+Compares the predictions with new measurements of the recommended
+configurations for the 1 MB file, stored in `validation_1MB.csv` (same columns as
+`data.csv`, but with `CPU` in cores), and writes the LaTeX tables to
+`results/5_supplementary_analyses/`.
 
 ## Outputs
 
@@ -99,7 +96,7 @@ results/
 ├── 3_optimal_resources/       model ranking, per-algorithm curves, optimum tables
 ├── 4_final_figures/           resource map, savings, operating zones
 ├── 5_supplementary_analyses/  CIs, ablation, sensitivity, hyperparameters, validation
-└── final_models.joblib        fitted optimizers used by recommend.py
+└── final_models.joblib        fitted optimizers used by the figure and table scripts
 ```
 
 ## Method in brief
