@@ -32,7 +32,9 @@ data/
   data.csv            measurements used in the paper (one row per trial)
 ml/
   run_all.py          full analysis: data split, model comparison, optimal resources
-  recommend.py        optimal CPU/RAM for a given algorithm and file size
+  validation_table.py comparison of the recommendations with new measurements
+  data.csv            copy of data/data.csv read by the scripts
+  validation_1MB.csv  new measurements of the recommended limits (1 MB file)
   ...                 see ml/README.md
 ```
 
@@ -135,7 +137,13 @@ default resource grid. It is in long format, with one row per trial:
 The column names are kept as recorded; the ML code maps them to English names
 on loading.
 
+`ml/validation_1MB.csv` contains the validation measurements for the 1 MB file:
+3,000 trials = 10 schemes × 3 CPU limits (recommended, next lower level and 3
+cores) × 100 trials, at the recommended RAM limit. The columns are the same,
+but `CPU` is given in cores (the `--cpus` value), not in nominal MHz.
+
 ## ML analysis
+
 For each scheme, seven regression models (nearest-CPU lookup baseline, Ridge,
 Random Forest, LightGBM, SVR, kNN, MLP) predict the mean and the 95th
 percentile of the runtime from the file size, CPU limit and RAM limit. The
@@ -149,7 +157,7 @@ is determined the same way.
 cd ml
 pip install -r requirements.txt
 python run_all.py                                        # all results in ml/results/ (about 3-4 min)
-python recommend.py --algorithm RSA-2048 --file-size 1MB
+python validation_table.py --table                       # predictions vs. validation_1MB.csv
 ```
 
 Details of the method, the scripts and the outputs: [`ml/README.md`](ml/README.md).
