@@ -1,82 +1,97 @@
-"""All figures of the project (one publication style).
-
-Shared conventions, so that the figures are consistent across the paper:
-  * family colours: AES - blue, ECC - green, RSA - red, hybrid - gold
-    (lighter shade = smaller key / smaller file),
-  * model colours: MODEL_COLORS from config.py, same order everywhere,
-  * the model SELECTED on validation is always highlighted (frame / "selected"),
-  * every model-evaluation figure states the subset and the number of points,
-  * the CPU axis is always logarithmic, in cores (--cpus): 0.01, 0.1, 1 ...,
-  * 10 algorithms: 3x3 grid + the hybrid centred in the 4th row (algorithm_grid),
-  * algorithm names on figures via display_name() from config.py,
-  * saved as PDF (vector graphics).
-
-Files:
-  1_data_split          split_map.pdf
-  2_model_comparison    confusion_matrices/*.pdf, predicted_vs_measured_test.pdf,
-                        predicted_vs_measured_knn.pdf
-  3_optimal_resources   optimum_<algorithm>_mean.pdf, optimum_<algorithm>_p95.pdf,
-                        model_selection/ranking_*.pdf
-  4_final_figures       optimal_resources_map.pdf, mean/p95_runtime_all_algorithms.pdf,
-                        saturation_mean_vs_p95.pdf, cpu_savings_and_cost(.pdf, _separate/)
 """
+plots.py – WSZYSTKIE WYKRESY PROJEKTU (jeden styl publikacyjny)
+==============================================================
+Wspólne zasady, żeby wykresy były spójne w całej pracy:
+  * kolory rodzin: AES – niebieskie, ECC – zielone, RSA – czerwone
+    (jaśniejszy odcień = mniejszy klucz / mniejszy plik),
+  * kolory modeli: MODEL_COLORS z config.py, ta sama kolejność wszędzie,
+  * model WYBRANY na walidacji jest zawsze wyróżniony (ramka / "selected"),
+  * każdy wykres oceny modelu mówi, na jakim zbiorze i ilu punktach był liczony,
+  * oś CPU zawsze logarytmiczna, w rdzeniach (--cpus): 0.01, 0.1, 1 ...,
+  * 10 algorytmów: siatka 3×3 + hybryda w 4. wierszu na środku (algorithm_grid),
+  * nazwy algorytmów na wykresach przez display_name() z config.py,
+  * zapis do PDF (grafika wektorowa).
 
-from __future__ import annotations
+Pliki:
+  1_podzial_danych      split_map.pdf
+  2_porownanie_modeli   confusion_matrices_osobno/*.pdf, predicted_vs_measured_test.pdf,
+                        predicted_vs_measured_knn.pdf
+  3_optymalne_zasoby    optimum_<algorytm>_mean.pdf, optimum_<algorytm>_p95.pdf,
+                        wybor_modelu/ranking_*.pdf
+  4_wykresy_koncowe     optimal_resources_map.pdf, mean/p95_latency_all_algorithms.pdf (oś Y: runtime),
+                        saturation_mean_vs_p95.pdf, cpu_savings_and_cost(.pdf, _osobno/)
+"""
 
 import math
 import re
 
 import matplotlib
-matplotlib.use("Agg")   # render to files without a GUI (avoids Tkinter errors on Windows)
+matplotlib.use("Agg")   # zapis do plików bez okien (unika błędu Tkinter na Windows)
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
-from matplotlib.colors import ListedColormap, LogNorm, to_rgb
+from matplotlib.colors import ListedColormap, Normalize, to_rgb
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 
-from config import (ALGORITHMS, COLORS, CPU_DECIMALS, CPU_LABEL, FAMILY_CMAPS, FILE_SIZES,
-                    MODEL_COLORS, SPLIT_COLORS, STATISTICS, STAT_SYMBOLS, TAIL, display_name)
+from config import (ALGORITHMS, COLORS, CPU_DECIMALS, CPU_LABEL, FAMILY_CMAPS, MODEL_COLORS,
+                    SPLIT_COLORS, STATISTICS, STAT_SYMBOLS, TAIL, display_name)
 from data import format_size
 
-# ===========================================================================
-# Settings for 3_optimal_resources/optimum_<algorithm>_<stat>.pdf only.
-# Two separate files per algorithm (mean and p95), no titles, legend in a
-# column on the right. No other figure uses these settings.
-# ===========================================================================
-OPTIMUM_FONT_AXIS_LABEL = 20      # axis labels
-OPTIMUM_FONT_AXIS_TICKS = 16      # tick labels
-OPTIMUM_FONT_LEGEND = 17          # legend entries
-OPTIMUM_FONT_LEGEND_TITLE = 18    # legend title ("File size")
+# =====================================================================
+# USTAWIENIA – TYLKO WYKRESY 3_optymalne_zasoby/optimum_<algorytm>_<stat>.pdf
+# Dwa osobne pliki na algorytm (mean i p95), bez tytułów, legenda w kolumnie
+# po prawej. Inne wykresy nie korzystają z tych ustawień.
+# =====================================================================
+OPTIMUM_FONT_AXIS_LABEL = 20      # Opisy osi
+OPTIMUM_FONT_AXIS_TICKS = 16      # Liczby na osiach
+OPTIMUM_FONT_LEGEND = 17          # Wpisy legendy
+OPTIMUM_FONT_LEGEND_TITLE = 18    # Tytuł legendy ("File size")
 
-OPTIMUM_FIG_SIZE = (11, 7)        # inches; the legend takes the right part
-# Fixed axes position [left, bottom, width, height] (figure fractions), so the
-# data area has the same size with the legend (p95) and without it (mean).
-# Saving with bbox_inches="tight" trims only the empty margins.
+OPTIMUM_FIG_SIZE = (11, 7)        # cale; legenda zajmuje prawą część
+# Stałe położenie osi [left, bottom, width, height] (ułamki figury) – dzięki temu
+# obszar wykresu ma identyczny rozmiar z legendą (p95) i bez niej (mean).
+# Zapis z bbox_inches="tight" obcina tylko puste marginesy.
 OPTIMUM_AXES_RECT = [0.12, 0.13, 0.56, 0.82]
-# Legend only on the figures of this statistic.
+# Legenda tylko na wykresach tej statystyki (TAIL = p95).
 OPTIMUM_LEGEND_ON = "p95"
 OPTIMUM_X_LABEL = CPU_LABEL
 
-# Range of the family colour map (a darker range keeps the lightest curves visible).
+# Ostrzejsze kolory: szerszy i ciemniejszy zakres mapy rodziny
+# (dawniej 0.35–0.95 – najjaśniejsze krzywe prawie znikały).
 OPTIMUM_COLOR_RANGE = (0.40, 1.00)
-# Every file size also has its own marker - distinguishable in greyscale.
+# Każdy rozmiar pliku ma też własny znacznik – rozróżnialne nawet w szarości.
 OPTIMUM_SIZE_MARKERS = ["o", "s", "^", "D", "P"]
 OPTIMUM_LINE_WIDTH = 2.4
 OPTIMUM_MARKER_SIZE = 55
 
-# ===========================================================================
-# Single-model figure - 2_model_comparison/predicted_vs_measured_knn.pdf
-# The model name is matched ignoring case and special characters, so "KNN",
-# "kNN", "k-NN", "KNN regressor" etc. all match.
-# ===========================================================================
+# =====================================================================
+# OSOBNY WYKRES JEDNEGO MODELU – 2_porownanie_modeli/predicted_vs_measured_knn.pdf
+# Nazwa modelu porównywana bez wielkości liter i znaków specjalnych,
+# więc pasuje "KNN", "kNN", "k-NN", "KNN regressor" itp.
+# =====================================================================
 SINGLE_MODEL_KEY = "knn"
-SINGLE_MODEL_TAG = "knn"          # file-name suffix
+SINGLE_MODEL_TAG = "knn"          # końcówka nazwy pliku
 
-# ---------------------------------------------------------------------------
-# Shared style
-# ---------------------------------------------------------------------------
+# =====================================================================
+# USTAWIENIA – TYLKO WYKRES 4_wykresy_koncowe/optimal_resources_map.pdf
+# =====================================================================
+RESOURCE_MAP_FONT_RAM = 14           # górna linia komórki: RAM (kryterium)
+RESOURCE_MAP_FONT_CPU = 11           # dolna linia komórki: CPU
+RESOURCE_MAP_FONT_STAR = 17          # gwiazdka * (zawsze pogrubiona)
+RESOURCE_MAP_FONT_TICKS = 12         # nazwy algorytmów, rozmiary plików, liczby na pasku koloru
+RESOURCE_MAP_FONT_AXIS_LABEL = 13    # "File size" i opis paska koloru
+RESOURCE_MAP_CMAP = "YlGnBu"
+# Pasek koloru jest liniowy i zaczyna się od 0. Podpisy są co ten krok, a górny koniec
+# to największe optymalne CPU zaokrąglone w górę do tego kroku (np. 2.62 -> 3.0).
+RESOURCE_MAP_TICK_STEP = 0.5
+
+FILE_LABEL_SIZES = [1e3, 1e4, 1e5, 1e6, 1e7]
+
+# ---------------------------------------------------------------------
+# Wspólny styl
+# ---------------------------------------------------------------------
 plt.rcParams.update({
     "font.family": "Arial",
     "font.size": 10,
@@ -92,58 +107,52 @@ plt.rcParams.update({
     "grid.linestyle": "--",
     "grid.linewidth": 0.6,
     "savefig.dpi": 300,
-    "pdf.fonttype": 42,          # embed fonts as TrueType (required by many publishers)
+    "pdf.fonttype": 42,          # czcionki osadzone jako TrueType (wymóg wielu wydawców)
 })
 
 CPU_FORMATTER = mticker.FuncFormatter(lambda v, _: f"{v:g}")
 
 
-def save_figure(fig, path) -> None:
-    """Save a figure as PDF and close it."""
+def save_figure(fig, path):
     fig.savefig(path, format="pdf", bbox_inches="tight")
     plt.close(fig)
-    print(f"[OK] Saved figure: {path.parent.name}/{path.name}")
+    print(f"[OK] Zapisano wykres pdf: {path.parent.name}/{path.name}")
 
 
-def title_color(algorithm: str):
-    """Title colour: the algorithm colour darkened, so light shades stay readable."""
+def title_color(algorithm):
+    """Kolor tytułu: kolor algorytmu przyciemniony, żeby jasne odcienie były czytelne."""
     r, g, b = to_rgb(COLORS[algorithm])
     return (r * 0.7, g * 0.7, b * 0.7)
 
 
-def family(algorithm: str) -> str:
-    """AES / ECC / RSA / HYBRID - the part of the name before the first '-'."""
+def family(algorithm):
+    """AES / ECC / RSA / HYBRID – część nazwy przed pierwszym '-'."""
     return algorithm.split("-")[0]
 
 
-def family_breaks(algorithms: list[str]) -> list[float]:
-    """Positions of the lines separating the families (e.g. 2.5, 5.5, 8.5)."""
+def family_breaks(algorithms):
+    """Pozycje linii oddzielających rodziny (np. 2.5, 5.5, 8.5)."""
     return [i - 0.5 for i in range(1, len(algorithms))
             if family(algorithms[i]) != family(algorithms[i - 1])]
 
 
-def algorithm_handles(algorithms=ALGORITHMS) -> list:
-    """Legend handles with the colour of every algorithm."""
+def algorithm_handles(algorithms=ALGORITHMS):
     return [Patch(facecolor=COLORS[a], label=display_name(a)) for a in algorithms]
 
 
-def file_size_colors(algorithm: str, n: int) -> list:
-    """``n`` shades of the algorithm family colour map (lighter = smaller file)."""
+def file_size_colors(algorithm, n):
     cmap = plt.get_cmap(FAMILY_CMAPS[family(algorithm)])
     return [cmap(v) for v in np.linspace(0.35, 0.95, n)]
 
 
-def algorithm_grid(fig, algorithms=ALGORITHMS, ncols: int = 3, **gridspec_kw):
-    """Algorithm panels in a grid of ``ncols`` per row.
-
-    An incomplete last row is CENTRED (10 algorithms: 3x3 + the hybrid centred
-    in the 4th row). The grid has 2*ncols half-columns; each panel spans two.
-
-    Returns
-    -------
-    (dict algorithm -> axes,
-     algorithms with no panel below them -> get the x label,
-     first panels of the rows -> get the y label)
+def algorithm_grid(fig, algorithms=ALGORITHMS, ncols=3, **gridspec_kw):
+    """
+    Panele algorytmów w siatce po `ncols` w wierszu; niepełny ostatni wiersz
+    jest WYŚRODKOWANY (10 algorytmów: 3×3 + hybryda w 4. wierszu na środku).
+    Siatka ma 2·ncols pół-kolumn, każdy panel zajmuje dwie.
+    Zwraca: (słownik algorytm -> oś,
+             algorytmy, pod którymi nie ma panelu -> opis osi X,
+             pierwsze panele w wierszach -> opis osi Y).
     """
     n = len(algorithms)
     nrows = math.ceil(n / ncols)
@@ -162,8 +171,8 @@ def algorithm_grid(fig, algorithms=ALGORITHMS, ncols: int = 3, **gridspec_kw):
     return axes, bottom, left
 
 
-def size_handles(sizes: list[str], kind: str = "line") -> list:
-    """Legend of the file sizes in shades of grey (lighter = smaller)."""
+def size_handles(sizes, kind="line"):
+    """Legenda rozmiarów plików w odcieniach szarości (jaśniej = mniejszy)."""
     grey = plt.get_cmap("Greys")
     shades = np.linspace(0.35, 0.95, len(sizes))
     if kind == "line":
@@ -173,21 +182,20 @@ def size_handles(sizes: list[str], kind: str = "line") -> list:
             for v, s in zip(shades, sizes)]
 
 
-def log_cpu_axis(ax) -> None:
-    """Logarithmic CPU axis [cores]: 0.01, 0.02, 0.05, 0.1 ... 1, 2."""
+def log_cpu_axis(ax):
+    """Oś CPU [rdzenie] w skali log: 0.01, 0.02, 0.05, 0.1 ... 1, 2."""
     ax.set_xscale("log")
     ax.xaxis.set_major_locator(mticker.LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
     ax.xaxis.set_major_formatter(CPU_FORMATTER)
     ax.xaxis.set_minor_formatter(mticker.NullFormatter())
 
 
-def _algorithm_of_label(text: str):
-    """Display name -> algorithm key (e.g. 'RSA-2048 (hybrid)' -> 'HYBRID-RSA-2048')."""
+def _algorithm_of_label(text):
+    """Nazwa wyświetlana -> klucz algorytmu (np. 'RSA-2048 (hybrid)' -> 'HYBRID-RSA-2048')."""
     return {display_name(a): a for a in COLORS}.get(text)
 
 
-def color_algorithm_ticks(labels, bold: bool = True) -> None:
-    """Colour (and optionally embolden) tick labels that are algorithm names."""
+def color_algorithm_ticks(labels, bold=True):
     for label in labels:
         algorithm = _algorithm_of_label(label.get_text())
         if algorithm:
@@ -196,25 +204,25 @@ def color_algorithm_ticks(labels, bold: bool = True) -> None:
                 label.set_fontweight("bold")
 
 
-# ===========================================================================
-# 1. DATA SPLIT
-# ===========================================================================
+# =====================================================================
+# 1. PODZIAŁ DANYCH
+# =====================================================================
 
-def plot_split_map(agg, path) -> None:
-    """Split map: for every algorithm a file x CPU grid,
-    colour = subset (train / val / test), x = not measured."""
-    cpu_levels = np.sort(agg["cpu"].unique())
+def plot_split_map(agg, path):
+    """Mapa podziału: dla każdego algorytmu siatka plik × CPU,
+    kolor = zbiór (train / val / test), × = brak pomiaru."""
+    cpu_levels = np.sort(agg["CPU"].unique())
     sizes = np.sort(agg["file_bytes"].unique())
     codes = {"train": 1, "val": 2, "test": 3}
     cmap = ListedColormap(["white", SPLIT_COLORS["train"], SPLIT_COLORS["val"],
                            SPLIT_COLORS["test"]])
 
-    algorithms = [a for a in ALGORITHMS if a in agg["algorithm"].unique()]
+    algorithms = [a for a in ALGORITHMS if a in agg["Algorytm"].unique()]
     fig = plt.figure(figsize=(16, 3.35 * math.ceil(len(algorithms) / 3)))
     axes, bottom, left = algorithm_grid(fig, algorithms)
     for algorithm, ax in axes.items():
-        points = (agg[agg["algorithm"] == algorithm]
-                  .groupby(["file_bytes", "cpu"])["split"].first())
+        points = (agg[agg["Algorytm"] == algorithm]
+                  .groupby(["file_bytes", "CPU"])["split"].first())
         grid = np.zeros((len(sizes), len(cpu_levels)))
         for (size, cpu), split in points.items():
             grid[np.searchsorted(sizes, size), np.searchsorted(cpu_levels, cpu)] = codes[split]
@@ -257,20 +265,20 @@ def plot_split_map(agg, path) -> None:
     save_figure(fig, path)
 
 
-# ===========================================================================
-# 2. MODEL COMPARISON (TEST set)
-# ===========================================================================
+# =====================================================================
+# 2. PORÓWNANIE MODELI (zbiór TESTOWY)
+# =====================================================================
 
-def _fmt(v) -> str:
+def _fmt(v):
     return "–" if v != v else f"{v:.3f}"
 
 
-def plot_confusion_separate(cms: dict, metrics: dict, folder, stat: str, selected: str) -> None:
-    """Confusion matrix of saturation detection - one file per model.
-
-    Each cell shows the NUMBER of points (large) and the share of the row
-    (small). Below the title: accuracy, balanced accuracy and F1 computed from
-    the whole matrix - the same names as in the tables.
+def plot_confusion_separate(cms, metrics, folder, stat, selected):
+    """
+    Macierz pomyłek detekcji nasycenia – każdy model osobny plik.
+    W komórce: LICZBA punktów (duża) i udział w wierszu (mała).
+    Pod tytułem trzy metryki liczone z całej macierzy: accuracy,
+    balanced accuracy i F1 – te same nazwy co w tabelach.
     """
     folder.mkdir(parents=True, exist_ok=True)
     labels = ["Not saturated", "Saturated"]
@@ -309,31 +317,30 @@ def plot_confusion_separate(cms: dict, metrics: dict, folder, stat: str, selecte
         save_figure(fig, folder / f"confusion_{safe}.pdf")
 
 
-def plot_predicted_vs_measured(predictions: dict, metrics: dict, path, stat: str,
-                               selected: str, ncols: int = 3) -> None:
-    """Predicted vs measured on the test set - one panel per model.
+def plot_predicted_vs_measured(predictions, metrics, path, stat, selected, ncols=3):
+    """Przewidywanie vs pomiar na zbiorze testowym – każdy model osobny panel.
+    Układ: wiersze po `ncols` paneli (dla 7 modeli: 3 + 3 + 1), legenda zajmuje
+    wolne komórki ostatniego wiersza. Model wybrany na walidacji ma czarną ramkę.
 
-    Layout: rows of ``ncols`` panels (for 7 models: 3 + 3 + 1); the legend
-    fills the free cells of the last row. The model selected on validation
-    has a black frame. Fonts are enlarged for the mean only (stat == "mean");
-    the p95 figure keeps the default sizes.
+    Powiększone napisy wyłącznie dla średniej (stat == "mean").
+    Wykres p95 zachowuje oryginalny wygląd i rozmiary czcionek.
 
-    A separate figure of the kNN model alone is written to the same folder
-    (predicted_vs_measured_knn.pdf), see _plot_predicted_vs_measured_single.
+    Dodatkowo w tym samym folderze powstaje osobny wykres samego modelu KNN
+    (predicted_vs_measured_knn.pdf) – patrz _plot_predicted_vs_measured_single.
     """
     enlarge = stat == "mean"
     if enlarge:
-        font_title = 16       # model names
-        font_metrics = 14     # R2, MAE, FAC2
-        font_axis = 17        # axis labels
-        font_ticks = 14       # tick labels
-        font_legend = 20      # algorithm names in the legend
+        font_title = 16       # nazwy modeli
+        font_metrics = 14     # R², MAE, <=2x
+        font_axis = 17        # opisy osi X i Y
+        font_ticks = 14       # liczby na osiach
+        font_legend = 20      # większe nazwy algorytmów w legendzie
         font_legend_title = 22
         panel_width, panel_height = 6.8, 6.5
     else:
         font_title = 10.5
         font_metrics = 10.5
-        font_axis = None     # global defaults
+        font_axis = None     # oryginalne ustawienia globalne
         font_ticks = None
         font_legend = 10.5
         font_legend_title = 11
@@ -341,7 +348,7 @@ def plot_predicted_vs_measured(predictions: dict, metrics: dict, path, stat: str
 
     models = list(predictions)
     n_models = len(models)
-    nrows = int(np.ceil((n_models + 1) / ncols))        # +1 cell for the legend
+    nrows = int(np.ceil((n_models + 1) / ncols))        # +1 miejsce na legendę
     fig = plt.figure(figsize=(panel_width * ncols, panel_height * nrows))
     gs = fig.add_gridspec(nrows, ncols)
     axes = [fig.add_subplot(gs[i // ncols, i % ncols]) for i in range(n_models)]
@@ -378,7 +385,7 @@ def plot_predicted_vs_measured(predictions: dict, metrics: dict, path, stat: str
         m = metrics[model]
         tag = " (selected)" if model == selected else ""
         if enlarge:
-            # Separate lines keep the larger labels from overlapping.
+            # Osobne wiersze zapobiegają nakładaniu się większych napisów.
             ax.set_title(f"{model}{tag}", fontsize=font_title,
                          color=MODEL_COLORS[model], fontweight="bold", pad=39)
             ax.text(0.5, 1.015,
@@ -395,7 +402,7 @@ def plot_predicted_vs_measured(predictions: dict, metrics: dict, path, stat: str
                 spine.set_visible(True)
                 spine.set_linewidth(2.2)
 
-    # Legend in the free cells of the last row (for 7 models: columns 2-3)
+    # Legenda w wolnych komórkach ostatniego wiersza (dla 7 modeli: kolumny 2–3)
     first_free = n_models % ncols
     legend_ax = fig.add_subplot(gs[nrows - 1, first_free:])
     legend_ax.axis("off")
@@ -414,21 +421,23 @@ def plot_predicted_vs_measured(predictions: dict, metrics: dict, path, stat: str
     fig.tight_layout()
     save_figure(fig, path)
 
-    # Extra figure: the kNN model alone, same folder, same axis range.
+    # Dodatkowy wykres: sam model KNN, ten sam folder, ta sama skala osi.
     _plot_predicted_vs_measured_single(predictions, metrics, path, stat, selected,
                                        low, high)
 
 
-def _normalize_model_name(name) -> str:
-    """'k-NN regressor' -> 'knnregressor' (for comparing model names)."""
+def _normalize_model_name(name):
+    """'k-NN regressor' -> 'knnregressor' (do porównywania nazw modeli)."""
     return re.sub(r"[^a-z0-9]", "", str(name).lower())
 
 
 def _single_model_path(path):
-    """predicted_vs_measured_test.pdf     -> predicted_vs_measured_knn.pdf
+    """
+    predicted_vs_measured_test.pdf     -> predicted_vs_measured_knn.pdf
     predicted_vs_measured_test_p95.pdf -> predicted_vs_measured_knn_p95.pdf
-    any other name                     -> <name>_knn.pdf
-    so the mean and p95 figures never overwrite each other."""
+    inna nazwa                         -> <nazwa>_knn.pdf
+    Dzięki temu wykresy dla średniej i p95 nie nadpisują się nawzajem.
+    """
     stem = path.stem
     if "test" in stem:
         stem = stem.replace("test", SINGLE_MODEL_TAG, 1)
@@ -437,15 +446,15 @@ def _single_model_path(path):
     return path.with_name(f"{stem}.pdf")
 
 
-def _plot_predicted_vs_measured_single(predictions: dict, metrics: dict, path, stat: str,
-                                       selected: str, low: float, high: float) -> None:
-    """Predicted vs measured for one model (kNN) - a separate square figure
-    with the legend on the right. Same axis range as the combined figure."""
+def _plot_predicted_vs_measured_single(predictions, metrics, path, stat, selected,
+                                       low, high):
+    """Przewidywanie vs pomiar dla jednego modelu (KNN) – osobny, kwadratowy wykres
+    z legendą po prawej. Skala osi taka sama jak na wykresie zbiorczym."""
     model = next((name for name in predictions
                   if _normalize_model_name(name).startswith(SINGLE_MODEL_KEY)), None)
     if model is None:
-        print(f"[WARNING] No '{SINGLE_MODEL_KEY}' model among {list(predictions)} - "
-              f"skipped {_single_model_path(path).name}")
+        print(f"[UWAGA] Brak modelu '{SINGLE_MODEL_KEY}' wśród: {list(predictions)} – "
+              f"pominięto {_single_model_path(path).name}")
         return
 
     enlarge = stat == "mean"
@@ -504,15 +513,14 @@ def _plot_predicted_vs_measured_single(predictions: dict, metrics: dict, path, s
     save_figure(fig, _single_model_path(path))
 
 
-# ===========================================================================
-# 3. MODEL SELECTION - ranking on the validation set
-# ===========================================================================
+# =====================================================================
+# 3. WYBÓR MODELU – ranking na walidacji
+# =====================================================================
 
-def plot_selection_ranks(ranks, val_summary, best_model: str, stat: str, path,
-                         n_val: dict) -> None:
-    """Rank map: row = model (best first), column = VALIDATION metric.
-
-    Colour = rank (green = 1); each cell shows the metric value and the rank.
+def plot_selection_ranks(ranks, val_summary, best_model, stat, path, n_val):
+    """
+    Mapa rang: wiersz = model (od najlepszego), kolumna = metryka WALIDACYJNA.
+    Kolor = ranga (zielony = 1), w komórce wartość metryki i ranga.
     """
     metric_cols = [("MAE_log10", "MAE", "{:.3f}"), ("MdAPE_pct", "MdAPE [%]", "{:.1f}"),
                    ("FAC2", "FAC2", "{:.3f}"), ("R2", "R²", "{:.3f}"),
@@ -567,27 +575,25 @@ def plot_selection_ranks(ranks, val_summary, best_model: str, stat: str, path,
     save_figure(fig, path)
 
 
-# ===========================================================================
-# 3. OPTIMAL RESOURCES - curves of one algorithm
-# ===========================================================================
+# =====================================================================
+# 3. OPTYMALNE ZASOBY – krzywe dla jednego algorytmu
+# =====================================================================
 
-def _draw_curves(ax, optimizer, results: list, stat: str, colors=None, markers=None,
-                 linewidth: float = 1.9, marker_size: float = 16):
-    """Statistic vs CPU for every file size + saturation point.
-
-    ``markers=None`` -> all measurements as circles (combined figures).
-    """
+def _draw_curves(ax, optimizer, results, stat, colors=None, markers=None,
+                 linewidth=1.9, marker_size=16):
+    """Krzywe statystyki vs CPU dla wszystkich rozmiarów pliku + punkt nasycenia.
+    markers=None -> wszystkie pomiary jako kółka (zachowanie dla wykresów zbiorczych)."""
     curve = optimizer.curves[stat]
     colors = colors or file_size_colors(optimizer.algorithm, len(results))
     markers = markers or ["o"] * len(results)
     measured = (curve.data.assign(v=np.log10(curve.data[stat]))
-                .groupby(["file_bytes", "cpu"], as_index=False)["v"].mean())
+                .groupby(["file_bytes", "CPU"], as_index=False)["v"].mean())
     for r, color, marker in zip(results, colors, markers):
         k = r["knees"][stat]
         c = k["curve"]
         ax.plot(c["cpu"], c["value"], color=color, linewidth=linewidth, zorder=2)
         m = measured[measured["file_bytes"] == r["file_bytes"]]
-        ax.scatter(m["cpu"], 10 ** m["v"], color=color, s=marker_size, marker=marker,
+        ax.scatter(m["CPU"], 10 ** m["v"], color=color, s=marker_size, marker=marker,
                    edgecolors="black", linewidths=0.35 if marker_size < 30 else 0.6,
                    zorder=3)
         v_opt = np.interp(np.log(k["cpu_exact"]), np.log(c["cpu"]), c["value"])
@@ -599,14 +605,14 @@ def _draw_curves(ax, optimizer, results: list, stat: str, colors=None, markers=N
     return colors
 
 
-def plot_algorithm_optimum(optimizer, results: list, path) -> None:
-    """Statistic vs CPU for one algorithm - TWO separate files:
-    <name>_mean.pdf and <name>_<TAIL>.pdf (e.g. optimum_AES-256_p95.pdf).
+def plot_algorithm_optimum(optimizer, results, path):
+    """Krzywe statystyki vs CPU dla jednego algorytmu – DWA osobne pliki:
+    <nazwa>_mean.pdf oraz <nazwa>_<TAIL>.pdf (np. optimum_AES-256_p95.pdf).
 
-    No titles and no G sub-panels; the legend (on the p95 figure only) is a
-    single column on the right, level with the axes. The axes have a fixed
-    position, so both figures have the same data area. Every file size has its
-    own colour (darker colour-map range) and its own marker.
+    Bez tytułów i bez dolnych podwykresów G; legenda (tylko na wykresie p95)
+    w jednej kolumnie po prawej stronie, w linii z wykresem. Osie mają stałe
+    położenie, więc oba wykresy mają taki sam rozmiar obszaru danych. Każdy rozmiar pliku ma własny
+    kolor (ostrzejszy zakres mapy rodziny) i własny znacznik pomiarów.
     """
     n = len(results)
     cmap = plt.get_cmap(FAMILY_CMAPS[optimizer.algorithm.split("-")[0]])
@@ -632,6 +638,7 @@ def plot_algorithm_optimum(optimizer, results: list, path) -> None:
         ax.tick_params(axis="both", which="major", labelsize=OPTIMUM_FONT_AXIS_TICKS, pad=7)
         ax.tick_params(axis="both", which="minor", labelsize=OPTIMUM_FONT_AXIS_TICKS)
 
+        # Legenda tylko na wykresie p95: kolumna po prawej, w linii z osiami.
         if stat == OPTIMUM_LEGEND_ON:
             ax.legend(handles=handles, title="File size", loc="upper left",
                       bbox_to_anchor=(1.02, 1.0), ncol=1, frameon=False,
@@ -642,17 +649,17 @@ def plot_algorithm_optimum(optimizer, results: list, path) -> None:
         save_figure(fig, path.with_name(f"{path.stem}_{stat}.pdf"))
 
 
-# ===========================================================================
-# 4. FINAL FIGURES
-# ===========================================================================
+# =====================================================================
+# 4. WYKRESY KOŃCOWE
+# =====================================================================
 
-def plot_all_optimum_curves(optimizers: dict, results: dict, stat: str, path) -> None:
-    """One panel per algorithm (3x3 + the hybrid in the 4th row): curves of the
-    chosen statistic with the saturation point."""
+def plot_all_optimum_curves(optimizers, results, stat, path):
+    """Panel na algorytm (3×3 + hybryda w 4. wierszu): krzywe wybranej statystyki
+    z punktem nasycenia."""
     algorithms = [a for a in ALGORITHMS if a in optimizers]
     fig = plt.figure(figsize=(15, 4.15 * math.ceil(len(algorithms) / 3)))
     axes, bottom, left = algorithm_grid(fig, algorithms)
-    sizes = [format_size(s) for s in FILE_SIZES]
+    sizes = [format_size(s) for s in FILE_LABEL_SIZES]
     for algorithm, ax in axes.items():
         _draw_curves(ax, optimizers[algorithm], results[algorithm], stat)
         ax.set_title(display_name(algorithm), color=title_color(algorithm), fontweight="bold")
@@ -672,25 +679,37 @@ def plot_all_optimum_curves(optimizers: dict, results: dict, stat: str, path) ->
     save_figure(fig, path)
 
 
-def _pivot(table, column: str, algorithms: list[str], sizes: list[str]):
+def _pivot(table, column, algorithms, sizes):
     return table.pivot(index="algorithm", columns="file_size", values=column).reindex(
         index=algorithms, columns=sizes)
 
 
-def plot_resource_map(table, path) -> None:
-    """Resource map: row = algorithm, column = file size.
+def _contrast_text_color(background):
+    """"black" albo "white" – ten, który ma większy kontrast (WCAG) z kolorem tła.
+    Lepszy z tych dwóch zawsze osiąga co najmniej 4.5:1."""
+    rgb = np.array(to_rgb(background[:3]))
+    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    luminance = float(linear @ [0.2126, 0.7152, 0.0722])
+    contrast_white = 1.05 / (luminance + 0.05)
+    contrast_black = (luminance + 0.05) / 0.05
+    return "white" if contrast_white > contrast_black else "black"
 
-    Colour = optimal CPU [cores, always CPU_DECIMALS decimals]; each cell shows
-    the CPU and the RAM with the deciding criterion, e.g. '512 MB (μ)'.
-    CPU marks:
-      0.20   - the recommended CPU is a measured CPU level,
-      ≈0.26  - value interpolated between measured levels,
-      2.00*  - lowest measured CPU for the file (boundary estimate).
-    No bold text and no note below the figure - explain μ, p95, ≈ and * in
-    the figure caption.
-    """
+
+def plot_resource_map(table, path):
+    """Mapa zasobów: wiersz = algorytm, kolumna = rozmiar pliku.
+    Kolor = optymalne CPU [rdzenie]. W komórce:
+      górna linia (duża) – RAM z kryterium w nawiasie, np. '512 MB (μ)',
+      dolna linia (mała) – CPU (pokazane też kolorem).
+    Oznaczenia CPU (recenzja R3/10, R3/23):
+      0.20   – zalecane CPU to zmierzony poziom CPU,
+      ≈0.26  – wartość interpolowana między zmierzonymi poziomami,
+      2.00*  – najniższe zmierzone CPU dla pliku (oszacowanie brzegowe);
+               gwiazdka celowo większa i pogrubiona.
+    Pasek koloru jest liniowy: od 0 do okrągłej wartości, z równymi odstępami
+    (RESOURCE_MAP_TICK_STEP). Bez notki pod wykresem – objaśnienia
+    (μ, p95, ≈, *) należy umieścić w podpisie rysunku."""
     algorithms = [a for a in ALGORITHMS if a in table["algorithm"].unique()]
-    sizes = [format_size(s) for s in FILE_SIZES]
+    sizes = [format_size(s) for s in FILE_LABEL_SIZES]
     cpu = _pivot(table, "cpu", algorithms, sizes)
     ram = _pivot(table, "ram", algorithms, sizes)
     lower = _pivot(table, "lower_bound", algorithms, sizes)
@@ -698,52 +717,58 @@ def plot_resource_map(table, path) -> None:
     by = _pivot(table, "decided_by", algorithms, sizes)
 
     fig, ax = plt.subplots(figsize=(10.5, 0.85 * len(algorithms) + 0.85))
-    norm = LogNorm(vmin=np.nanmin(cpu.values) * 0.8, vmax=np.nanmax(cpu.values) * 1.1)
-    im = ax.imshow(cpu.values.astype(float), cmap="YlGnBu", norm=norm, aspect="auto")
+    values = cpu.values.astype(float)
+    # skala liniowa od 0 do maksimum zaokrąglonego w górę do pełnego kroku
+    n_steps = math.ceil(round(np.nanmax(values) / RESOURCE_MAP_TICK_STEP, 6))
+    norm = Normalize(vmin=0, vmax=n_steps * RESOURCE_MAP_TICK_STEP)
+    im = ax.imshow(values, cmap=RESOURCE_MAP_CMAP, norm=norm, aspect="auto")
 
     for i in range(len(algorithms)):
         for j in range(len(sizes)):
-            value = cpu.values[i, j]
-            color = "white" if norm(value) > 0.55 else "black"
-            # * = lowest measured CPU for this file (the true optimum may be lower)
-            mark = "*" if lower.values[i, j] else ""
-            # ≈ = interpolated between measured CPU levels
+            value = values[i, j]
+            color = _contrast_text_color(im.cmap(norm(value)))
+            ax.text(j, i - 0.14, f"{ram.values[i, j]:g} MB ({STAT_SYMBOLS[by.values[i, j]]})",
+                    ha="center", va="center", fontsize=RESOURCE_MAP_FONT_RAM, color=color)
+            # ≈ = interpolowane między zmierzonymi poziomami CPU
             approx = "" if measured.values[i, j] else "≈"
-            ax.text(j, i - 0.15, f"{approx}{value:.{CPU_DECIMALS}f}{mark}", ha="center",
-                    va="center", fontsize=12.5, color=color)
-            ax.text(j, i + 0.22, f"{ram.values[i, j]:g} MB ({STAT_SYMBOLS[by.values[i, j]]})",
-                    ha="center", va="center", fontsize=9, color=color)
+            cpu_text = ax.text(j, i + 0.24, f"{approx}{value:.{CPU_DECIMALS}f}", ha="center",
+                               va="center", fontsize=RESOURCE_MAP_FONT_CPU, color=color)
+            # * = najniższe zmierzone CPU dla tego pliku (prawdziwe optimum może być niżej);
+            # osobny napis doczepiony do liczby, dzięki temu może być większy i pogrubiony
+            if lower.values[i, j]:
+                ax.annotate("*", xy=(1, 1), xycoords=cpu_text, xytext=(1, 3),
+                            textcoords="offset points", ha="left", va="top",
+                            fontsize=RESOURCE_MAP_FONT_STAR, fontweight="bold", color=color)
 
     ax.set_xticks(range(len(sizes)))
-    ax.set_xticklabels(sizes, fontsize=11)
+    ax.set_xticklabels(sizes, fontsize=RESOURCE_MAP_FONT_TICKS)
     ax.set_yticks(range(len(algorithms)))
-    ax.set_yticklabels([display_name(a) for a in algorithms], fontsize=11)
-    # Family colour only, not bold (the savings figures use bold).
+    ax.set_yticklabels([display_name(a) for a in algorithms], fontsize=RESOURCE_MAP_FONT_TICKS)
+    # Tylko kolor rodziny, bez pogrubienia (na wykresach oszczędności – pogrubione).
     color_algorithm_ticks(ax.get_yticklabels(), bold=False)
     ax.tick_params(length=0)
     for spine in ax.spines.values():
         spine.set_visible(False)
     for y in family_breaks(algorithms):
         ax.axhline(y, color="white", linewidth=4)
-    ax.set_xlabel("File size")
+    ax.set_xlabel("File size", fontsize=RESOURCE_MAP_FONT_AXIS_LABEL, labelpad=8)
     ax.xaxis.set_label_position("top")
     ax.xaxis.tick_top()
+
     cbar = fig.colorbar(im, ax=ax, pad=0.02)
-    ticks = [t for t in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 3)
-             if norm.vmin <= t <= norm.vmax]
-    cbar.set_ticks(ticks)
-    cbar.set_ticklabels([f"{t:.{CPU_DECIMALS}f}" for t in ticks])
+    cbar.set_ticks([k * RESOURCE_MAP_TICK_STEP for k in range(n_steps + 1)])
     cbar.minorticks_off()
-    cbar.set_label(f"Optimal {CPU_LABEL}")
+    cbar.ax.tick_params(labelsize=RESOURCE_MAP_FONT_TICKS)
+    cbar.set_label(f"Optimal {CPU_LABEL}", fontsize=RESOURCE_MAP_FONT_AXIS_LABEL)
     fig.tight_layout()
     save_figure(fig, path)
 
 
-def plot_knee_comparison(table, path) -> None:
-    """Saturation point of the mean vs p95. A point above the diagonal means
-    that stability (the tail) needs more CPU than performance alone."""
+def plot_knee_comparison(table, path):
+    """Punkt nasycenia średniej vs p95. Punkt nad przekątną =
+    stabilność (ogon rozkładu) wymaga więcej CPU niż sama wydajność."""
     fig, ax = plt.subplots(figsize=(8.5, 7.5))
-    markers = dict(zip([format_size(s) for s in FILE_SIZES], ["o", "s", "^", "D", "P"]))
+    markers = dict(zip([format_size(s) for s in FILE_LABEL_SIZES], ["o", "s", "^", "D", "P"]))
     low = min(table["cpu_mean"].min(), table[f"cpu_{TAIL}"].min()) / 1.5
     high = max(table["cpu_mean"].max(), table[f"cpu_{TAIL}"].max()) * 1.5
     ax.fill_between([low, high], [low, high], [high, high], color="#fdae6b", alpha=0.15,
@@ -776,19 +801,19 @@ def plot_knee_comparison(table, path) -> None:
     save_figure(fig, path)
 
 
-# CPU saving and runtime cost at the optimum.
-# Cost = remaining possible gain G(c*) - EXACTLY the quantity used in the
-# saturation criterion, so every bar lies below its threshold.
+# Oszczędność CPU i koszt czasowy przy optimum.
+# Koszt = pozostały możliwy zysk G(c*) – DOKŁADNIE ta wielkość, która jest
+# kryterium nasycenia, więc każdy słupek leży poniżej swojego progu.
 SAVINGS_PANELS = [
     ("cpu_saving_pct", "CPU saving vs. maximum allocation [%]", None, "cpu_savings"),
     ("mean_gain_pct", "Remaining possible reduction of μ\nat optimal CPU [%]", "mean",
-     "mean_runtime_cost"),
+     "mean_latency_cost"),
     (f"{TAIL}_gain_pct", "Remaining possible reduction of p95\nat optimal CPU [%]", TAIL,
-     "p95_runtime_cost"),
+     "p95_latency_cost"),
 ]
 
 
-def _savings_bars(ax, table, column: str, stat, algorithms: list[str], sizes: list[str]) -> None:
+def _savings_bars(ax, table, column, stat, algorithms, sizes):
     width = 0.8 / len(sizes)
     values = _pivot(table, column, algorithms, sizes)
     for j, size in enumerate(sizes):
@@ -808,8 +833,8 @@ def _savings_bars(ax, table, column: str, stat, algorithms: list[str], sizes: li
         ax.axvline(x, color="#bdbdbd", linewidth=0.8)
 
 
-def _savings_legend(stat_present: bool) -> list:
-    sizes = [format_size(s) for s in FILE_SIZES]
+def _savings_legend(stat_present):
+    sizes = [format_size(s) for s in FILE_LABEL_SIZES]
     handles = size_handles(sizes, kind="patch")
     if stat_present:
         handles.append(Line2D([0], [0], marker="_", color="black", linestyle="none",
@@ -818,10 +843,9 @@ def _savings_legend(stat_present: bool) -> list:
     return handles
 
 
-def plot_savings(table, path) -> None:
-    """CPU saving and remaining runtime gain at the optimum (three panels)."""
+def plot_savings(table, path):
     algorithms = [a for a in ALGORITHMS if a in table["algorithm"].unique()]
-    sizes = [format_size(s) for s in FILE_SIZES]
+    sizes = [format_size(s) for s in FILE_LABEL_SIZES]
     fig, axes = plt.subplots(1, 3, figsize=(20, 5.5))
     for ax, (column, label, stat, _) in zip(axes, SAVINGS_PANELS):
         _savings_bars(ax, table, column, stat, algorithms, sizes)
@@ -833,11 +857,10 @@ def plot_savings(table, path) -> None:
     save_figure(fig, path)
 
 
-def plot_savings_separate(table, folder) -> None:
-    """The panels of :func:`plot_savings` as separate files."""
+def plot_savings_separate(table, folder):
     folder.mkdir(parents=True, exist_ok=True)
     algorithms = [a for a in ALGORITHMS if a in table["algorithm"].unique()]
-    sizes = [format_size(s) for s in FILE_SIZES]
+    sizes = [format_size(s) for s in FILE_LABEL_SIZES]
     for column, label, stat, name in SAVINGS_PANELS:
         fig, ax = plt.subplots(figsize=(11, 5.2))
         _savings_bars(ax, table, column, stat, algorithms, sizes)
